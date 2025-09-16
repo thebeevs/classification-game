@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>لعبة ترتيب مستويات التصنيف</title>
+  <style>
+    body{font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial; background:#f3f4f6; margin:0; padding:20px; color:#0f172a;}
+    .card{max-width:760px; margin:0 auto; background:#fff; border-radius:12px; padding:18px; box-shadow:0 6px 18px rgba(15,23,42,0.08);}
+    h1{font-size:22px; margin:0 0 8px; text-align:center;}
+    p.lead{color:#475569; text-align:center; margin:0 0 16px;}
+    ul.list{list-style:none; padding:0; margin:0; display:block;}
+    li.item{display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px; margin-bottom:8px; border-radius:10px; background:#f8fafc; border:1px solid #e6eef8; cursor:grab; user-select:none;}
+    .num{width:36px; height:36px; border-radius:999px; display:inline-flex; align-items:center; justify-content:center; background:#eef2ff; color:#3730a3; font-weight:600;}
+    .label{font-size:18px; font-weight:600; flex:1; text-align:right;}
+    .hint{color:#64748b; font-size:13px;}
+    .controls{display:flex; gap:8px; margin-top:12px;}
+    button{flex:1; padding:10px 12px; border-radius:10px; border:0; font-weight:700; cursor:pointer;}
+    .btn-check{background:#10b981; color:#fff;} .btn-shuffle{background:#f59e0b; color:#fff;} .btn-reset{background:#3b82f6; color:#fff;}
+    .msg{margin-top:12px; padding:10px; border-radius:8px; background:#f1f5f9; color:#0f172a;}
+    details{margin-top:12px; color:#334155;}
+    @media (max-width:520px){ .label{font-size:16px;} .num{width:30px;height:30px;} }
+  </style>
+</head>
+<body>
+  <div class="card" role="main">
+    <h1>لعبة ترتيب مستويات التصنيف</h1>
+    <p class="lead">اسحب البطاقات أو اضغط للتبديل. رتبها من الأكبر إلى الأصغر ثم اضغط &quot;تحقق&quot;.</p>
+
+    <div id="game">
+      <ul id="list" class="list" aria-label="قائمة المستويات"></ul>
+
+      <div class="controls" role="group" aria-label="أزرار التحكم">
+        <button id="check" class="btn-check">تحقق</button>
+        <button id="shuffle" class="btn-shuffle">خلط</button>
+        <button id="reset" class="btn-reset">افتراضي</button>
+      </div>
+
+      <div id="message" class="msg" aria-live="polite" style="display:none;"></div>
+
+      <details>
+        <summary style="cursor:pointer; font-weight:700;">مساعدة / تلميحات</summary>
+        <ul style="margin-top:8px; padding-left:18px;">
+          <li>المملكة: أكبر تصنيف، يحتوي على ممالك مثل النبات والحيوان والبكتيريا.</li>
+          <li>النوع: أصغر مستوى، يمثل نوعاً واحداً من الكائنات يمكن أن يتكاثر.</li>
+          <li>الترتيب الصحيح من الأكبر إلى الأصغر: المملكة → الشعبة → الطائفة → الرتبة → العائلة → الجنس → النوع.</li>
+          <li>على الشاشات اللمسية: اضغط مرة لتحديد بطاقة، ثم اضغط على المكان المراد النقل إليه.</li>
+        </ul>
+      </details>
+    </div>
+  </div>
+
+<script>
+(function(){
+  const correctOrder = ["المملكة","الشعبة","الطائفة","الرتبة","العائلة","الجنس","النوع"];
+  const listEl = document.getElementById('list');
+  const msgEl = document.getElementById('message');
+  const btnCheck = document.getElementById('check');
+  const btnShuffle = document.getElementById('shuffle');
+  const btnReset = document.getElementById('reset');
+
+  function shuffle(array){
+    const a = array.slice();
+    for(let i=a.length-1;i>0;i--){
+      const j = Math.floor(Math.random()*(i+1));
+      [a[i], a[j]] = [a[j], a[i]];
+    }
+    return a;
+  }
+
+  let items = shuffle(correctOrder);
+  let touchFrom = null; // for touch swapping
+
+  function render(){
+    listEl.innerHTML = '';
+    items.forEach((it, idx) => {
+      const li = document.createElement('li');
+      li.className = 'item';
+      li.setAttribute('draggable', 'true');
+      li.setAttribute('data-index', idx);
+
+      li.innerHTML = '<div style=\"display:flex; gap:12px; align-items:center;\">'+
+                     '<div class=\"num\">'+(idx+1)+'</div>'+
+                     '<div class=\"label\">'+it+'</div>'+
+                     '</div>'+
+                     '<div class=\"hint\">اسحب أو اضغط</div>';
+
+      // Drag events
+      li.addEventListener('dragstart', (e) => {
+        e.dataTransfer.setData('text/plain', idx);
+        e.dataTransfer.effectAllowed = 'move';
+        li.style.opacity = '0.5';
+      });
+      li.addEventListener('dragend', (e) => {
+        li.style.opacity = '';
+      });
+      li.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'move';
+      });
+      li.addEventListener('drop', (e) => {
+        e.preventDefault();
+        const from = parseInt(e.dataTransfer.getData('text/plain'), 10);
+        const to = parseInt(li.getAttribute('data-index'), 10);
+        if (!Number.isNaN(from) && !Number.isNaN(to)){
+          move(from, to);
+        }
+      });
+
+      // Touch support: tap once to pick, tap another to place (swap)
+      li.addEventListener('click', (e) => {
+        // For accessibility: support keyboard click
+        if (touchFrom === null){
+          touchFrom = idx;
+          showMessage('اختر موقعاً آخر لإتمام النقل (اضغط ثانية على خانة أخرى).', 3000);
+          li.style.border = '2px dashed #60a5fa';
+        } else {
+          const from = touchFrom;
+          const to = idx;
+          touchFrom = null;
+          // clear any dashed border
+          Array.from(listEl.children).forEach(c => c.style.border='1px solid #e6eef8');
+          if (from !== to) move(from, to);
+        }
+      });
+
+      listEl.appendChild(li);
+    });
+  }
+
+  function move(from, to){
+    const a = items.slice();
+    const [moved] = a.splice(from,1);
+    a.splice(to,0,moved);
+    items = a;
+    render();
+  }
+
+  function check(){
+    const ok = items.every((v,i)=> v === correctOrder[i]);
+    if (ok){
+      showMessage('ممتاز! الترتيب صحيح 🎉', 5000);
+    } else {
+      // find first wrong index to hint
+      const wrong = items.map((v,i)=> v===correctOrder[i]? null : i).filter(x=> x!==null);
+      const pos = wrong.length ? wrong[0] : null;
+      if (pos !== null){
+        showMessage('خلي بالك من البطاقات عند الموضع '+ (pos+1) + ' — جرّب إعادة ترتيبها.', 5000);
+      } else {
+        showMessage('غير صحيح، حاول مرة أخرى.', 3000);
+      }
+    }
+  }
+
+  function showMessage(txt, timeout){
+    msgEl.style.display = 'block';
+    msgEl.textContent = txt;
+    if (timeout){
+      clearTimeout(msgEl._t);
+      msgEl._t = setTimeout(()=> { msgEl.style.display='none'; }, timeout);
+    }
+  }
+
+  btnCheck.addEventListener('click', check);
+  btnShuffle.addEventListener('click', () => { items = shuffle(correctOrder); render(); msgEl.style.display='none'; });
+  btnReset.addEventListener('click', () => { items = correctOrder.slice(); render(); msgEl.style.display='none'; });
+
+  // Initial render
+  render();
+
+  // Accessibility: allow keyboard reordering with arrow keys when focused
+  listEl.addEventListener('keydown', (e) => {
+    const active = document.activeElement;
+    if (!active || !active.matches('.item')) return;
+    const idx = parseInt(active.getAttribute('data-index'),10);
+    if (e.key === 'ArrowUp' && idx>0){
+      move(idx, idx-1);
+      listEl.children[idx-1].focus();
+      e.preventDefault();
+    } else if (e.key === 'ArrowDown' && idx < items.length-1){
+      move(idx, idx+1);
+      listEl.children[idx+1].focus();
+      e.preventDefault();
+    }
+  });
+
+  // make list items focusable for keyboard users
+  const obs = new MutationObserver(()=>{
+    Array.from(listEl.children).forEach(li => {
+      li.setAttribute('tabindex','0');
+    });
+  });
+  obs.observe(listEl, {childList:true, subtree:true});
+
+})();  
+</script>
+</body>
+</html>
